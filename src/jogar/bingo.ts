@@ -15,7 +15,9 @@ export default async function (tela: HTMLElement) {
       u.lang = "pt-BR";
       const v = speechSynthesis.getVoices().find((x) => /^pt[-_]BR/i.test(x.lang)) || speechSynthesis.getVoices().find((x) => /^pt/i.test(x.lang));
       if (v) u.voice = v;
-      speechSynthesis.cancel(); speechSynthesis.resume(); speechSynthesis.speak(u);
+      u.rate = 0.95; u.volume = 1;
+      if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 120); }
+      else { speechSynthesis.resume(); speechSynthesis.speak(u); }
     } catch { /* sem voz */ }
   };
   const sorteadas = () => ler<number[]>(`bingo_${modo}`, []);
