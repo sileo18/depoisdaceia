@@ -7,6 +7,17 @@ export default async function (tela: HTMLElement) {
   const b = await dados<Bingo>("bingo");
   let modo = ler<"natal" | "virada">("bingo_modo", "natal");
   let voz = ler<boolean>("bingo_voz", false);
+  const temVoz = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
+  const falar = (txt: string) => {
+    if (!temVoz) return;
+    try {
+      const u = new SpeechSynthesisUtterance(txt);
+      u.lang = "pt-BR";
+      const v = speechSynthesis.getVoices().find((x) => /^pt[-_]BR/i.test(x.lang)) || speechSynthesis.getVoices().find((x) => /^pt/i.test(x.lang));
+      if (v) u.voice = v;
+      speechSynthesis.cancel(); speechSynthesis.resume(); speechSynthesis.speak(u);
+    } catch { /* sem voz */ }
+  };
   const sorteadas = () => ler<number[]>(`bingo_${modo}`, []);
 
   tela.innerHTML = `
@@ -33,6 +44,8 @@ export default async function (tela: HTMLElement) {
     document.body.classList.toggle("virada-on", modo === "virada");
     tela.querySelectorAll<HTMLButtonElement>("[data-modo]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.modo === modo)));
     btnVoz.setAttribute("aria-pressed", String(voz));
+    btnVoz.textContent = !temVoz ? "Voz indisponível neste navegador" : voz ? "Voz ligada ✓" : "Ler em voz alta";
+    btnVoz.disabled = !temVoz;
     const pool = b[modo].pool, s = sorteadas();
     btnSortear.disabled = s.length >= pool.length;
     if (!s.length) {
@@ -53,14 +66,17 @@ export default async function (tela: HTMLElement) {
     const i = resto[Math.floor(Math.random() * resto.length)];
     s.push(i); gravar(`bingo_${modo}`, s);
     anunciar(pool[i].nome);
-    if (voz && "speechSynthesis" in window) {
-      try { const u = new SpeechSynthesisUtterance(pool[i].nome); u.lang = "pt-BR"; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* sem voz */ }
-    }
+    if (voz) falar(pool[i].nome);
     desenhar();
   });
   tela.querySelector<HTMLButtonElement>("[data-desfazer]")!.addEventListener("click", () => { const s = sorteadas(); s.pop(); gravar(`bingo_${modo}`, s); desenhar(); });
   confirmar(tela.querySelector<HTMLButtonElement>("[data-recomecar]")!, () => { gravar(`bingo_${modo}`, []); desenhar(); anunciar("Bingo recomeçado"); });
-  btnVoz.addEventListener("click", () => { voz = !voz; gravar("bingo_voz", voz); desenhar(); });
+  btnVoz.addEventListener("click", () => {
+    voz = !voz; gravar("bingo_voz", voz);
+    if (voz) { const s = sorteadas(); falar(s.length ? b[modo].pool[s[s.length - 1]].nome : "Voz ligada"); } else if (temVoz) speechSynthesis.cancel();
+    desenhar();
+  });
+  if (temVoz) speechSynthesis.getVoices();
   await desenhar();
   return () => document.body.classList.remove("virada-on");
 }
