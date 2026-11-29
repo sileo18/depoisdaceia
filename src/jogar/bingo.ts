@@ -34,6 +34,7 @@ export default async function (tela: HTMLElement) {
       <button type="button" class="btn" data-recomecar>Recomeçar</button>
       <button type="button" class="btn" data-voz aria-pressed="false">Ler em voz alta</button>
     </div>
+    <p class="aviso-voz" hidden style="margin-top:10px;font-size:.95rem;opacity:.8"></p>
     <h2 class="mt-6 text-[1.3rem]" style="margin-top:24px">Já saíram</h2>
     <ul class="historico"></ul>`;
 
@@ -42,12 +43,22 @@ export default async function (tela: HTMLElement) {
   const btnSortear = tela.querySelector<HTMLButtonElement>("[data-sortear]")!;
   const btnVoz = tela.querySelector<HTMLButtonElement>("[data-voz]")!;
 
+  const aviso = tela.querySelector<HTMLElement>(".aviso-voz")!;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(navigator.userAgent);
+  const dica = ios
+    ? "Não ouviu nada? No iPhone, desligue o botão lateral de silencioso (sem a faixa laranja) e suba o volume."
+    : android
+    ? "Não ouviu nada? No Android, suba o volume de mídia e confira se o celular tem voz em português (Configurações → Saída de texto para voz)."
+    : "Não ouviu nada? Confira o volume do aparelho.";
+
   async function desenhar() {
     document.body.classList.toggle("virada-on", modo === "virada");
     tela.querySelectorAll<HTMLButtonElement>("[data-modo]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.modo === modo)));
     btnVoz.setAttribute("aria-pressed", String(voz));
     btnVoz.textContent = !temVoz ? "Voz indisponível neste navegador" : voz ? "Voz ligada ✓" : "Ler em voz alta";
     btnVoz.disabled = !temVoz;
+    aviso.hidden = !(temVoz && voz); aviso.textContent = dica;
     const pool = b[modo].pool, s = sorteadas();
     btnSortear.disabled = s.length >= pool.length;
     if (!s.length) {
