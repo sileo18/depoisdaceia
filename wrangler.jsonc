@@ -12,12 +12,15 @@
   "observability": { "enabled": true },
   // keep_vars: variáveis criadas no painel da Cloudflare (GA4, pixel, responsável) não são apagadas a cada publicação.
   "keep_vars": true,
+  // Lembrete de Pix não pago (Durable Object com SQLite, disponível no plano grátis)
+  "durable_objects": { "bindings": [{ "name": "LEMBRETES", "class_name": "Lembretes" }] },
+  "migrations": [{ "tag": "v1-lembretes", "new_sqlite_classes": ["Lembretes"] }],
   "vars": {
     "CHECKOUT_URL": "https://pay.cakto.com.br/azievdt_1367352",
     "CONTATO": "contato@depoisdaceia.com.br",
     "META_PIXEL_ID": "1155576360166251"
   }
-  // Segredos (nunca aqui): npx wrangler secret put GA4_API_SECRET  |  npx wrangler secret put CAKTO_WEBHOOK_SECRET
+  // Segredos (nunca aqui): RESEND_API_KEY (lembrete de Pix)  |  META_CAPI_TOKEN  |  npx wrangler secret put GA4_API_SECRET  |  npx wrangler secret put CAKTO_WEBHOOK_SECRET
   // Opcional, para não contar a mesma compra duas vezes: crie um KV e descomente:
   // "kv_namespaces": [{ "binding": "DC_KV", "id": "<id do KV>" }]
 }

@@ -4,8 +4,11 @@
 //  3. POST /api/cakto → webhook da Cakto → compra e reembolso no GA4 (Measurement Protocol)
 //  3. www → domínio sem www
 import { escolher, heroi, linkCheckout, esc } from "../src/compartilhado.ts";
+import type { Lembretes, EnvLembretes } from "./lembretes.ts";
+export { Lembretes } from "./lembretes.ts";
 
-export interface Env {
+export interface Env extends EnvLembretes {
+  LEMBRETES?: DurableObjectNamespace<Lembretes>;
   ASSETS: Fetcher;
   DC_KV?: KVNamespace;
   CHECKOUT_URL?: string;
@@ -148,6 +151,7 @@ type Cakto = {
   event?: string;
   data?: {
     id?: string; refId?: string; amount?: number; callback?: string | null; checkoutUrl?: string | null;
+    customer?: { name?: string; email?: string };
     offer?: { id?: string; name?: string; price?: number };
     product?: { id?: string; short_id?: string; name?: string };
   };
@@ -184,6 +188,21 @@ async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   }
   const d = body.data;
   const evento = body.event;
+
+  // lembrete de Pix não pago
+  if (d?.id && env.LEMBRETES && (evento === "pix_gerado" || evento === "purchase_approved")) {
+    const email = (d.customer?.email || "").trim().toLowerCase();
+    const okEmail = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(email);
+    const stub = env.LEMBRETES.get(env.LEMBRETES.idFromName("pix"));
+    if (evento === "pix_gerado" && okEmail) {
+      let link = /^https:\/\/pay\.cakto\.com\.br\//.test(d.checkoutUrl || "") ? d.checkoutUrl! : env.CHECKOUT_URL || "";
+      try { const u = new URL(link); u.searchParams.delete("callback"); u.searchParams.set("utm_source", "email"); u.searchParams.set("utm_medium", "lembrete"); u.searchParams.set("utm_campaign", "pix_pendente"); link = u.toString(); } catch { link = ""; }
+      const nome = (d.customer?.name || "").trim().split(/\s+/)[0]?.slice(0, 40) || "";
+      if (link) ctx.waitUntil(stub.agendar({ id: d.id, email, nome, link }).then((r) => console.log(`pix ${r}`)));
+      return new Response("ok", { status: 200 });
+    }
+    if (evento === "purchase_approved") ctx.waitUntil(stub.cancelar(d.id, okEmail ? email : "-").then((r) => console.log(`pix ${r}`)));
+  }
   if (!d || !d.id || (evento !== "purchase_approved" && evento !== "refund")) return new Response("ok (ignorado)", { status: 200 });
   const ids = lerCallback(d);
   if (!ids || !env.GA4_MEASUREMENT_ID || !env.GA4_API_SECRET) return new Response("ok (sem envio ao GA4)", { status: 200 });
