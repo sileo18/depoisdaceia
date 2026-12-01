@@ -5,7 +5,7 @@ export function linkCheckout(base: string, entrada: URLSearchParams): string {
   const u = new URL(base);
   for (const p of PARAMS_REPASSE) {
     const v = entrada.get(p);
-    if (v && !u.searchParams.has(p)) u.searchParams.set(p, v.slice(0, 200));
+    if (v && !u.searchParams.has(p)) u.searchParams.set(p, v.slice(0, p === "fbclid" ? 500 : 200));
   }
   return u.toString();
 }
