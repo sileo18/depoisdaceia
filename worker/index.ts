@@ -183,7 +183,7 @@ function lerCallback(d: NonNullable<Cakto["data"]>): { client: string; sessao?: 
 async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   let body: Cakto;
   try { body = await req.json(); } catch { return new Response("JSON inválido", { status: 400 }); }
-  if (!env.CAKTO_WEBHOOK_SECRET || !body.secret || !iguais(body.secret, env.CAKTO_WEBHOOK_SECRET)) {
+  if (!env.CAKTO_WEBHOOK_SECRET || !body.secret || !iguais(String(body.secret).trim(), env.CAKTO_WEBHOOK_SECRET.trim())) {
     return new Response("Não autorizado", { status: 401 });
   }
   const d = body.data;
