@@ -15,6 +15,19 @@ const ITEM = { item_id: "ddc-kit", item_name: "Depois da Ceia — Kit de Brincad
 const lerLS = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const gravarLS = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
 
+/* ---------- visita de anúncio → Meta pelo servidor (sem cookies) ---------- */
+const fbclid = (() => {
+  const v = new URLSearchParams(location.search).get("fbclid");
+  try { if (v) sessionStorage.setItem("dc_fbclid", v); return v || sessionStorage.getItem("dc_fbclid"); } catch { return v; }
+})();
+const novoId = () => (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
+const idsEvento: Record<string, string> = { PageView: novoId(), ViewContent: novoId() };
+function enviarServidor(evento: "PageView" | "ViewContent") {
+  if (!fbclid || consentimento() === "denied") return;
+  const corpo = JSON.stringify({ evento, id: idsEvento[evento], fbclid, url: location.href });
+  try { navigator.sendBeacon?.("/api/evento", new Blob([corpo], { type: "application/json" })) || fetch("/api/evento", { method: "POST", body: corpo, keepalive: true }); } catch { /* sem rede */ }
+}
+
 /* ---------- UTMs da primeira visita ---------- */
 const entrada = new URLSearchParams(location.search);
 let utms = new URLSearchParams();
@@ -79,7 +92,7 @@ if (oferta && "IntersectionObserver" in window) {
   const io = new IntersectionObserver(([e]) => {
     if (!e.isIntersecting) return;
     selo?.classList.add("carimbado");
-    if (!ofertaVista) { ofertaVista = true; medirOferta(); }
+    if (!ofertaVista) { ofertaVista = true; medirOferta(); if (consentimento() !== "granted") enviarServidor("ViewContent"); }
     io.disconnect();
   }, { threshold: 0.5 });
   io.observe(oferta);
@@ -89,7 +102,7 @@ function medirOferta() {
   if (!ofertaVista || ofertaMedida || consentimento() !== "granted" || !scriptsCarregados) return;
   ofertaMedida = true;
   gtag("event", "view_item", { currency: "BRL", value: 14.9, items: [ITEM] });
-  window.fbq?.("track", "ViewContent", { value: 14.9, currency: "BRL", content_ids: ["ddc-kit"], content_type: "product" });
+  window.fbq?.("track", "ViewContent", { value: 14.9, currency: "BRL", content_ids: ["ddc-kit"], content_type: "product" }, { eventID: idsEvento.ViewContent });
 }
 
 /* ---------- ampliar páginas ---------- */
@@ -186,13 +199,14 @@ function carregarScripts() {
         document.head.appendChild(s);
       }
       w.fbq("init", cfg.META_PIXEL_ID);
-      w.fbq("track", "PageView");
+      w.fbq("track", "PageView", {}, { eventID: idsEvento.PageView });
     }
     medirOferta();
   });
 }
 
 const escolha = consentimento();
+enviarServidor("PageView");
 if (escolha === "granted") carregarScripts();
 else if (escolha === null) mostrarAviso(true);
 if (location.hash === "#cookies") mostrarAviso(true);

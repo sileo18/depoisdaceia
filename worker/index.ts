@@ -1,6 +1,7 @@
 // Worker do Depois da Ceia:
 //  1. "/" → injeta configuração, título por anúncio/data e links de compra (HTMLRewriter)
-//  2. POST /api/cakto → webhook da Cakto → compra e reembolso no GA4 (Measurement Protocol)
+//  2. POST /api/evento → visita vinda de anúncio → Meta (API de Conversões, sem cookies)
+//  3. POST /api/cakto → webhook da Cakto → compra e reembolso no GA4 (Measurement Protocol)
 //  3. www → domínio sem www
 import { escolher, heroi, linkCheckout, esc } from "../src/compartilhado.ts";
 
@@ -14,6 +15,7 @@ export interface Env {
   RESPONSAVEL_DOCUMENTO?: string;
   CONTATO?: string;
   GA4_API_SECRET?: string;
+  META_CAPI_TOKEN?: string; // segredo: token da API de Conversões gerado no Gerenciador de Eventos
   CAKTO_WEBHOOK_SECRET?: string;
   PERMITIR_TESTE?: string; // "1" só em desenvolvimento: libera ?agora=AAAA-MM-DDTHH:MM
   GA4_ENDPOINT?: string; // troque por https://www.google-analytics.com/debug/mp/collect para validar
@@ -27,6 +29,10 @@ export default {
     if (url.hostname.startsWith("www.")) {
       url.hostname = url.hostname.slice(4);
       return Response.redirect(url.toString(), 301);
+    }
+    if (url.pathname === "/api/evento") {
+      if (req.method !== "POST") return new Response("Método não permitido", { status: 405 });
+      return eventoMeta(req, env, ctx);
     }
     if (url.pathname === "/api/cakto") {
       if (req.method !== "POST") return new Response("Método não permitido", { status: 405 });
@@ -104,6 +110,35 @@ function privacidade(resp: Response, env: Env): Response {
     .on("[data-resp-nome]", { element: (el) => { if (env.RESPONSAVEL_NOME) el.setInnerContent(env.RESPONSAVEL_NOME); } })
     .on("[data-resp-doc]", { element: (el) => { if (env.RESPONSAVEL_DOCUMENTO) el.setInnerContent(env.RESPONSAVEL_DOCUMENTO); } })
     .transform(resp);
+}
+
+/* ---------------- visita de anúncio → Meta (servidor) ----------------
+   Só para quem chegou por um anúncio (fbclid) e não recusou cookies.
+   Envia o mínimo: evento, página, fbclid e navegador. Sem IP, sem cookies, sem dados pessoais. */
+const EVENTOS_OK = new Set(["PageView", "ViewContent"]);
+async function eventoMeta(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const vazio = new Response(null, { status: 204 });
+  if (!env.META_CAPI_TOKEN || !/^\d{8,20}$/.test(env.META_PIXEL_ID || "")) return vazio;
+  let b: { evento?: string; id?: string; fbclid?: string; url?: string };
+  try { b = await req.json(); } catch { return new Response("JSON inválido", { status: 400 }); }
+  const fbclid = (b.fbclid || "").slice(0, 500);
+  if (!EVENTOS_OK.has(b.evento || "") || !/^[\w-]{10,500}$/.test(fbclid) || !/^[\w-]{8,64}$/.test(b.id || "")) return vazio;
+  let pagina = "";
+  try { const u = new URL(b.url || ""); if (u.hostname.endsWith("depoisdaceia.com.br")) pagina = u.origin + u.pathname; } catch { /* ignora */ }
+  if (!pagina) return vazio;
+  const ts = Math.floor(Date.now() / 1000);
+  const dado: Record<string, unknown> = {
+    event_name: b.evento, event_time: ts, event_id: b.id, action_source: "website", event_source_url: pagina,
+    user_data: { fbc: `fb.1.${ts * 1000}.${fbclid}`, client_user_agent: (req.headers.get("user-agent") || "").slice(0, 400) },
+  };
+  if (b.evento === "ViewContent") dado.custom_data = { value: 14.9, currency: "BRL", content_ids: ["ddc-kit"], content_type: "product" };
+  ctx.waitUntil((async () => {
+    const r = await fetch(`https://graph.facebook.com/v21.0/${env.META_PIXEL_ID}/events?access_token=${encodeURIComponent(env.META_CAPI_TOKEN!)}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: [dado] }),
+    });
+    console.log(`capi ${b.evento} ${r.status}`);
+  })());
+  return vazio;
 }
 
 /* ---------------- webhook da Cakto ---------------- */
